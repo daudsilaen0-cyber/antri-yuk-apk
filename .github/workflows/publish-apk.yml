@@ -42,16 +42,27 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Set up Android SDK
-        if: steps.check_prebuilt.outputs.has_prebuilt != 'true'
-        uses: android-actions/setup-android@v3
-
-      - name: Accept Android SDK licenses and ensure build tools
+      - name: Configure pre-installed Android SDK and accept licenses
         if: steps.check_prebuilt.outputs.has_prebuilt != 'true'
         run: |
           set -euo pipefail
-          yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          sdkmanager "platforms;android-36" "build-tools;36.0.0" >/dev/null
+          ANDROID_SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ ! -d "$ANDROID_SDK" ]; then
+            echo "::error::Android SDK tidak ditemukan di $ANDROID_SDK."
+            exit 1
+          fi
+          echo "ANDROID_HOME=${ANDROID_SDK}" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=${ANDROID_SDK}" >> "$GITHUB_ENV"
+          echo "${ANDROID_SDK}/platform-tools" >> "$GITHUB_PATH"
+
+          SDKMANAGER_BIN=$(find "${ANDROID_SDK}/cmdline-tools" -name "sdkmanager" 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$SDKMANAGER_BIN" ]; then
+            echo "$(dirname "$SDKMANAGER_BIN")" >> "$GITHUB_PATH"
+            yes | "$SDKMANAGER_BIN" --licenses >/dev/null 2>&1 || true
+            "$SDKMANAGER_BIN" "platform-tools" "platforms;android-36" "build-tools;36.0.0" >/dev/null
+          else
+            echo "::warning::sdkmanager tidak ditemukan di ${ANDROID_SDK}/cmdline-tools; mengandalkan komponen SDK bawaan runner."
+          fi
 
       - name: Prepare debug keystore
         if: steps.check_prebuilt.outputs.has_prebuilt != 'true'
